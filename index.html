@@ -1,0 +1,1479 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Lock, Sun, Moon, Bell, Plus, Trash2, Check, 
+  Eye, EyeOff, User, LogOut, X, Calendar as CalendarIcon, 
+  CheckSquare, Sparkles, AlertCircle, ArrowLeft, BookOpen,
+  ChevronLeft, ChevronRight, Clock, BellRing, Volume2
+} from 'lucide-react';
+
+let globalAudioCtx = null;
+
+const getTodayYMD = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+// 100% 동작하는 Web Audio API 알람음 생성 함수
+const playAlarmSound = () => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!globalAudioCtx) {
+      globalAudioCtx = new AudioCtx();
+    }
+    if (globalAudioCtx.state === 'suspended') {
+      globalAudioCtx.resume();
+    }
+    
+    // 4회 연속 상승 경보음 파형 재생
+    const times = [0, 0.25, 0.5, 0.75];
+    times.forEach((delay) => {
+      const osc = globalAudioCtx.createOscillator();
+      const gain = globalAudioCtx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, globalAudioCtx.currentTime + delay); // C5
+      osc.frequency.exponentialRampToValueAtTime(1046.50, globalAudioCtx.currentTime + delay + 0.18); // C6
+      
+      gain.gain.setValueAtTime(0.5, globalAudioCtx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, globalAudioCtx.currentTime + delay + 0.22);
+      
+      osc.connect(gain);
+      gain.connect(globalAudioCtx.destination);
+      
+      osc.start(globalAudioCtx.currentTime + delay);
+      osc.stop(globalAudioCtx.currentTime + delay + 0.25);
+    });
+  } catch (e) {
+    console.log('Audio playback error handled:', e);
+  }
+};
+
+const INITIAL_DEMO_USER = {
+  name: '김스쿨',
+  password: '123',
+  school: '중앙고등학교',
+  gradeClass: '2학년 3반',
+  isDemo: true,
+  demoUsed: false,
+  supplies: [
+    { id: 1, text: '수학 익힘책 45p~50p', checked: false, category: '숙제', date: getTodayYMD(), time: '08:00' },
+    { id: 2, text: '체육복 상하의', checked: true, category: '준비물', date: getTodayYMD(), time: '08:30' },
+    { id: 3, text: '미술 실기용 4B 연필', checked: false, category: '준비물', date: getTodayYMD(), time: '09:00' }
+  ],
+  assignments: [
+    { id: 1, text: '과학 실험 보고서 제출', dDay: 'D-1', done: false, date: getTodayYMD(), time: '14:00' },
+    { id: 2, text: '영어 단어 50개 암기', dDay: 'D-3', done: false, date: getTodayYMD(), time: '20:00' }
+  ],
+  events: [
+    { id: 1, title: '2학기 중간고사 스케줄 확정', date: getTodayYMD(), time: '10:00', type: '학사일정' }
+  ],
+  quickPresets: ['삼각자 세트', '공학용 계산기', '실험용 가운', '음악 단소'],
+  lockNotifications: [
+    { id: 101, title: '스쿨플래너 알림', body: '오늘 체육복 준비물이 있습니다!', time: '오전 8:00' },
+    { id: 102, title: '과제 마감 알림', body: '과학 실험 보고서 제출이 1일 남았습니다.', time: '오전 9:30' }
+  ]
+};
+
+export default function App() {
+  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [phoneState, setPhoneState] = useState('lock'); 
+  const [activeTab, setActiveTab] = useState('home');
+
+  const [registeredUsers, setRegisteredUsers] = useState([INITIAL_DEMO_USER]);
+  const [currentUser, setCurrentUser] = useState(null);
+
+  const [loginName, setLoginName] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+
+  const [signupName, setSignupName] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [showSignupPassword, setShowSignupPassword] = useState(false);
+
+  const [setupSchool, setSetupSchool] = useState('');
+  const [setupGrade, setSetupGrade] = useState('');
+
+  const [authError, setAuthError] = useState('');
+
+  const [supplies, setSupplies] = useState([]);
+  const [assignments, setAssignments] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [quickPresets, setQuickPresets] = useState([]);
+  const [lockNotifications, setLockNotifications] = useState([]);
+
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [addMode, setAddMode] = useState('supply');
+
+  const [newSupplyText, setNewSupplyText] = useState('');
+  const [newSupplyTime, setNewSupplyTime] = useState('08:00');
+  const [newSupplyDate, setNewSupplyDate] = useState(getTodayYMD());
+  const [newCategory, setNewCategory] = useState('준비물');
+
+  const [newAssignmentText, setNewAssignmentText] = useState('');
+  const [newAssignmentTime, setNewAssignmentTime] = useState('14:00');
+  const [newDDay, setNewDDay] = useState('D-1');
+
+  const [newEventTitle, setNewEventTitle] = useState('');
+  const [newEventDate, setNewEventDate] = useState(getTodayYMD());
+  const [newEventTime, setNewEventTime] = useState('09:00');
+
+  const [activeAlarm, setActiveAlarm] = useState(null);
+  const [triggeredAlarmKeys, setTriggeredAlarmKeys] = useState(new Set());
+  const [testCountdown, setTestCountdown] = useState(null);
+  const [toastNotification, setToastNotification] = useState(null);
+
+  const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date());
+  const [selectedDayStr, setSelectedDayStr] = useState(getTodayYMD());
+
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isCustomPresetModalOpen, setIsCustomPresetModalOpen] = useState(false);
+  const [customPresetInput, setCustomPresetInput] = useState('');
+
+  const [currentTimeStr, setCurrentTimeStr] = useState('');
+  const [currentDateStr, setCurrentDateStr] = useState('');
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx && !globalAudioCtx) {
+          globalAudioCtx = new AudioCtx();
+        }
+        if (globalAudioCtx && globalAudioCtx.state === 'suspended') {
+          globalAudioCtx.resume();
+        }
+      } catch (e) {
+        console.log('Audio init error:', e);
+      }
+    };
+
+    window.addEventListener('click', unlockAudio, { once: true });
+    window.addEventListener('touchstart', unlockAudio, { once: true });
+
+    return () => {
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+    };
+  }, []);
+
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date();
+      let hours = now.getHours();
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      const ampm = hours >= 12 ? '오후' : '오전';
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      setCurrentTimeStr(`${ampm} ${hours}:${minutes}`);
+
+      const month = now.getMonth() + 1;
+      const date = now.getDate();
+      const days = ['일', '월', '화', '수', '목', '금', '토'];
+      const dayName = days[now.getDay()];
+      setCurrentDateStr(`${month}월 ${date}일 (${dayName})`);
+
+      const rawHoursStr = String(now.getHours()).padStart(2, '0');
+      const time24 = `${rawHoursStr}:${minutes}`;
+      const todayYMD = getTodayYMD();
+
+      supplies.forEach(s => {
+        if (s.date === todayYMD && s.time === time24 && !s.checked) {
+          const alarmKey = `supply-${s.id}-${todayYMD}-${time24}`;
+          if (!triggeredAlarmKeys.has(alarmKey)) {
+            setTriggeredAlarmKeys(prev => new Set(prev).add(alarmKey));
+            setActiveAlarm({ type: '준비물', title: s.text, time: s.time });
+            playAlarmSound();
+            triggerNotification('⏰ 준비물 시간 알림', `[${s.text}] 약속 시간이 되었습니다!`);
+          }
+        }
+      });
+
+      assignments.forEach(a => {
+        if (a.date === todayYMD && a.time === time24 && !a.done) {
+          const alarmKey = `assignment-${a.id}-${todayYMD}-${time24}`;
+          if (!triggeredAlarmKeys.has(alarmKey)) {
+            setTriggeredAlarmKeys(prev => new Set(prev).add(alarmKey));
+            setActiveAlarm({ type: '과제', title: a.text, time: a.time });
+            playAlarmSound();
+            triggerNotification('⏰ 과제 마감 알림', `[${a.text}] 마감 설정 시간이 되었습니다!`);
+          }
+        }
+      });
+
+      events.forEach(e => {
+        if (e.date === todayYMD && e.time === time24) {
+          const alarmKey = `event-${e.id}-${todayYMD}-${time24}`;
+          if (!triggeredAlarmKeys.has(alarmKey)) {
+            setTriggeredAlarmKeys(prev => new Set(prev).add(alarmKey));
+            setActiveAlarm({ type: '일정', title: e.title, time: e.time });
+            playAlarmSound();
+            triggerNotification('⏰ 캘린더 일정 알림', `[${e.title}] 일정 시간이 되었습니다!`);
+          }
+        }
+      });
+    };
+
+    updateTime();
+    const timer = setInterval(updateTime, 1000);
+    return () => clearInterval(timer);
+  }, [supplies, assignments, events, triggeredAlarmKeys]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setRegisteredUsers(prev => prev.map(u => {
+      if (u.name === currentUser.name) {
+        return {
+          ...u,
+          supplies,
+          assignments,
+          events,
+          quickPresets,
+          lockNotifications
+        };
+      }
+      return u;
+    }));
+  }, [supplies, assignments, events, quickPresets, lockNotifications]);
+
+  const startSplashTransition = (targetState = 'app') => {
+    setPhoneState('splash');
+    setTimeout(() => {
+      setPhoneState(targetState);
+    }, 1200);
+  };
+
+  const triggerNotification = (title, body) => {
+    const newNoti = {
+      id: Date.now(),
+      title,
+      body,
+      time: currentTimeStr || '방금 전'
+    };
+    setLockNotifications(prev => [newNoti, ...prev]);
+
+    // 스마트폰 상단 푸시 인앱 토스트 팝업 표출
+    setToastNotification({ title, body });
+    setTimeout(() => setToastNotification(null), 4500);
+
+    // 브라우저 데스크톱 네이티브 알림 시도 (보안 샌드박스 안전 예외 처리)
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(title, { body });
+      }
+    } catch (e) {
+      console.log('Native notification error:', e);
+    }
+  };
+
+  // 실시간 5초 카운트다운 테스트 알림 실행 함수
+  const scheduleTestAlarm = () => {
+    // 버튼 클릭 제스처 시점에 소리 채널 언락
+    playAlarmSound();
+
+    try {
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    } catch (e) {}
+
+    setTestCountdown(5);
+    let count = 5;
+
+    const interval = setInterval(() => {
+      count -= 1;
+      if (count > 0) {
+        setTestCountdown(count);
+      } else {
+        clearInterval(interval);
+        setTestCountdown(null);
+        setActiveAlarm({
+          type: '테스트 알림',
+          title: '🔔 알람 및 소리가 정상 작동합니다!',
+          time: currentTimeStr || '방금'
+        });
+        playAlarmSound();
+        triggerNotification('⏰ 알람 테스트 완료', '설정한 알람과 소리가 정상 발동했습니다!');
+      }
+    }, 1000);
+  };
+
+  const handleLogin = (e) => {
+    e?.preventDefault();
+    setAuthError('');
+
+    const targetUser = registeredUsers.find(u => u.name.trim() === loginName.trim());
+
+    if (!targetUser) {
+      setAuthError('등록되지 않은 사용자 이름입니다.');
+      return;
+    }
+
+    if (targetUser.isDemo && targetUser.demoUsed) {
+      setAuthError('체험용 계정은 1회 사용 완료되었습니다. 회원가입 후 이용해주세요!');
+      return;
+    }
+
+    if (targetUser.password !== loginPassword) {
+      setAuthError('비밀번호가 일치하지 않습니다.');
+      return;
+    }
+
+    setCurrentUser(targetUser);
+    setSupplies(targetUser.supplies || []);
+    setAssignments(targetUser.assignments || []);
+    setEvents(targetUser.events || []);
+    setQuickPresets(targetUser.quickPresets || []);
+    setLockNotifications(targetUser.lockNotifications || []);
+
+    setLoginName('');
+    setLoginPassword('');
+
+    if (!targetUser.school || !targetUser.gradeClass) {
+      setSetupSchool(targetUser.school || '');
+      setSetupGrade(targetUser.gradeClass || '');
+      setPhoneState('school-setup');
+    } else {
+      startSplashTransition('app');
+    }
+  };
+
+  const handleSignup = (e) => {
+    e?.preventDefault();
+    setAuthError('');
+
+    if (!signupName.trim() || !signupPassword.trim()) {
+      setAuthError('이름과 비밀번호를 입력해주세요.');
+      return;
+    }
+
+    if (registeredUsers.some(u => u.name.trim() === signupName.trim())) {
+      setAuthError('이미 존재하는 이름입니다. 다른 이름을 사용하세요.');
+      return;
+    }
+
+    const newUser = {
+      name: signupName.trim(),
+      password: signupPassword.trim(),
+      school: '',
+      gradeClass: '',
+      isDemo: false,
+      demoUsed: false,
+      supplies: [
+        { id: Date.now(), text: '스쿨플래너 가입을 환영합니다!', checked: false, category: '준비물', date: getTodayYMD(), time: '08:00' }
+      ],
+      assignments: [],
+      events: [],
+      quickPresets: ['실험 가운', '체육복', '수학 익힘책'],
+      lockNotifications: [
+        { id: Date.now(), title: '회원가입 완료', body: '스쿨플래너에 오신 것을 환영합니다!', time: currentTimeStr || '방금 전' }
+      ]
+    };
+
+    setRegisteredUsers(prev => [...prev, newUser]);
+    setCurrentUser(newUser);
+    setSupplies(newUser.supplies);
+    setAssignments(newUser.assignments);
+    setEvents(newUser.events);
+    setQuickPresets(newUser.quickPresets);
+    setLockNotifications(newUser.lockNotifications);
+
+    setSignupName('');
+    setSignupPassword('');
+
+    setSetupSchool('');
+    setSetupGrade('');
+    setPhoneState('school-setup');
+  };
+
+  const handleSaveSchoolSetup = (e) => {
+    e?.preventDefault();
+    if (!setupSchool.trim() || !setupGrade.trim()) {
+      setAuthError('학교명과 학년/반을 모두 입력해주세요.');
+      return;
+    }
+
+    const updatedUser = {
+      ...currentUser,
+      school: setupSchool.trim(),
+      gradeClass: setupGrade.trim()
+    };
+
+    setCurrentUser(updatedUser);
+    setRegisteredUsers(prev => prev.map(u => u.name === updatedUser.name ? updatedUser : u));
+    setAuthError('');
+
+    startSplashTransition('app');
+  };
+
+  const handleLogout = () => {
+    if (currentUser?.isDemo) {
+      setRegisteredUsers(prev => prev.map(u => {
+        if (u.name === currentUser.name) {
+          return {
+            ...INITIAL_DEMO_USER,
+            demoUsed: true
+          };
+        }
+        return u;
+      }));
+    }
+    setCurrentUser(null);
+    setIsProfileModalOpen(false);
+    setPhoneState('phone-home');
+  };
+
+  const toggleSupply = (id) => {
+    setSupplies(prev => prev.map(s => s.id === id ? { ...s, checked: !s.checked } : s));
+  };
+
+  const deleteSupply = (id) => {
+    setSupplies(prev => prev.filter(s => s.id !== id));
+  };
+
+  const addPresetSupply = (text) => {
+    const newItem = {
+      id: Date.now(),
+      text,
+      checked: false,
+      category: '준비물',
+      date: selectedDayStr,
+      time: '08:00'
+    };
+    setSupplies(prev => [newItem, ...prev]);
+  };
+
+  const addSupply = () => {
+    if (!newSupplyText.trim()) return;
+    const newItem = {
+      id: Date.now(),
+      text: newSupplyText.trim(),
+      checked: false,
+      category: newCategory,
+      date: newSupplyDate || selectedDayStr,
+      time: newSupplyTime || '08:00'
+    };
+    setSupplies(prev => [newItem, ...prev]);
+    setNewSupplyText('');
+    setIsQuickAddOpen(false);
+  };
+
+  const toggleAssignment = (id) => {
+    setAssignments(prev => prev.map(a => a.id === id ? { ...a, done: !a.done } : a));
+  };
+
+  const deleteAssignment = (id) => {
+    setAssignments(prev => prev.filter(a => a.id !== id));
+  };
+
+  const addAssignment = () => {
+    if (!newAssignmentText.trim()) return;
+    const newItem = {
+      id: Date.now(),
+      text: newAssignmentText.trim(),
+      dDay: newDDay,
+      done: false,
+      date: selectedDayStr,
+      time: newAssignmentTime || '14:00'
+    };
+    setAssignments(prev => [newItem, ...prev]);
+    setNewAssignmentText('');
+    setIsQuickAddOpen(false);
+  };
+
+  const addEvent = () => {
+    if (!newEventTitle.trim()) return;
+    const newEv = {
+      id: Date.now(),
+      title: newEventTitle.trim(),
+      date: newEventDate,
+      time: newEventTime || '09:00',
+      type: '개인일정'
+    };
+    setEvents(prev => [...prev, newEv]);
+    setNewEventTitle('');
+    setIsQuickAddOpen(false);
+  };
+
+  const deleteEvent = (id) => {
+    setEvents(prev => prev.filter(e => e.id !== id));
+  };
+
+  const addCustomPreset = () => {
+    if (!customPresetInput.trim()) return;
+    setQuickPresets(prev => [...prev, customPresetInput.trim()]);
+    setCustomPresetInput('');
+    setIsCustomPresetModalOpen(false);
+  };
+
+  const renderCalendarDays = () => {
+    const year = currentCalendarDate.getFullYear();
+    const month = currentCalendarDate.getMonth();
+
+    const firstDay = new Date(year, month, 1).getDay();
+    const lastDate = new Date(year, month + 1, 0).getDate();
+
+    const days = [];
+
+    for (let i = 0; i < firstDay; i++) {
+      days.push(<div key={`empty-${i}`} className="h-8"></div>);
+    }
+
+    for (let d = 1; d <= lastDate; d++) {
+      const monthStr = String(month + 1).padStart(2, '0');
+      const dayStr = String(d).padStart(2, '0');
+      const fullDateStr = `${year}-${monthStr}-${dayStr}`;
+
+      const isSelected = selectedDayStr === fullDateStr;
+      const hasSupply = supplies.some(s => s.date === fullDateStr);
+      const hasAssignment = assignments.some(a => a.date === fullDateStr);
+      const hasEvent = events.some(e => e.date === fullDateStr);
+
+      days.push(
+        <button
+          key={d}
+          onClick={() => setSelectedDayStr(fullDateStr)}
+          className={`h-8 rounded-xl flex flex-col items-center justify-center relative text-xs transition ${
+            isSelected 
+              ? 'bg-cyan-500 text-white font-bold shadow-md shadow-cyan-500/30' 
+              : isDarkMode 
+                ? 'hover:bg-slate-800 text-slate-200' 
+                : 'hover:bg-slate-200 text-slate-700'
+          }`}
+        >
+          <span>{d}</span>
+          <div className="flex gap-0.5 absolute bottom-1">
+            {hasSupply && <span className="w-1 h-1 rounded-full bg-cyan-400"></span>}
+            {hasAssignment && <span className="w-1 h-1 rounded-full bg-amber-400"></span>}
+            {hasEvent && <span className="w-1 h-1 rounded-full bg-purple-400"></span>}
+          </div>
+        </button>
+      );
+    }
+
+    return days;
+  };
+
+  return (
+    <div className={`min-h-screen flex items-center justify-center p-3 sm:p-6 transition-colors duration-300 font-sans ${
+      isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
+    }`}>
+      {/* 스마트폰 외관 헤드 프레임 (다크/라이트 테마 전면 연동) */}
+      <div className={`relative w-[340px] sm:w-[350px] h-[670px] rounded-[48px] p-3 border-[8px] shadow-2xl flex flex-col overflow-hidden transition-colors duration-300 ${
+        isDarkMode 
+          ? 'bg-slate-900 border-slate-800 shadow-cyan-950/40' 
+          : 'bg-white border-slate-300 shadow-slate-400/30'
+      }`}>
+
+        {/* 측면 버튼 어센틱 시각 효과 */}
+        <div className={`absolute -right-[11px] top-28 w-[3px] h-10 rounded-r-md transition-colors ${isDarkMode ? 'bg-slate-700' : 'bg-slate-400'}`}></div>
+        <div className={`absolute -left-[11px] top-24 w-[3px] h-8 rounded-l-md transition-colors ${isDarkMode ? 'bg-slate-700' : 'bg-slate-400'}`}></div>
+        <div className={`absolute -left-[11px] top-36 w-[3px] h-8 rounded-l-md transition-colors ${isDarkMode ? 'bg-slate-700' : 'bg-slate-400'}`}></div>
+
+        {/* 스마트폰 스크린 메인 내부 컨테이너 */}
+        <div className={`flex-1 rounded-[36px] overflow-hidden relative flex flex-col transition-colors duration-300 ${
+          isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-50 text-slate-800'
+        }`}>
+
+          {/* 인앱 실시간 알림 푸시 토스트 배너 */}
+          {toastNotification && (
+            <div className="absolute top-8 left-3 right-3 z-50 p-3 rounded-2xl bg-cyan-500 text-white shadow-xl shadow-cyan-500/40 border border-cyan-300 animate-bounce flex items-center gap-2">
+              <BellRing className="w-5 h-5 shrink-0 animate-pulse" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-bold text-cyan-100">{toastNotification.title}</p>
+                <p className="text-xs font-semibold truncate">{toastNotification.body}</p>
+              </div>
+            </div>
+          )}
+
+          {/* 상단 단일 통합 상태바 */}
+          <div className="px-5 pt-2.5 pb-1 flex justify-between items-center text-[10px] font-semibold shrink-0 z-40 select-none">
+            <span>{currentTimeStr || '오전 08:30'}</span>
+            <div className="w-16 h-3.5 bg-black rounded-full flex items-center justify-center gap-1">
+              <div className="w-1.5 h-1.5 bg-slate-800 rounded-full"></div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button 
+                onClick={() => setIsDarkMode(!isDarkMode)} 
+                className="p-0.5 rounded-full hover:opacity-80 transition"
+                title="다크/라이트 모드 전환"
+              >
+                {isDarkMode ? <Sun className="w-3 h-3 text-amber-400" /> : <Moon className="w-3 h-3 text-slate-600" />}
+              </button>
+              <span>100%</span>
+            </div>
+          </div>
+
+          {/* 1. 잠금화면 (lock) */}
+          {phoneState === 'lock' && (
+            <div 
+              onClick={() => setPhoneState('phone-home')}
+              className="w-full h-full flex flex-col justify-between p-5 pt-10 text-center relative cursor-pointer select-none bg-gradient-to-b from-cyan-900/40 via-slate-950 to-slate-950"
+            >
+              <div className="space-y-1">
+                <p className="text-xs text-cyan-300 font-medium">{currentDateStr}</p>
+                <h1 className="text-4xl font-extrabold tracking-tight">{currentTimeStr}</h1>
+              </div>
+
+              {/* 잠금화면 알림 카드 목록 */}
+              <div className="space-y-2 my-auto max-h-[300px] overflow-y-auto px-1">
+                {lockNotifications.map(noti => (
+                  <div 
+                    key={noti.id}
+                    className="p-3 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10 text-left shadow-lg text-xs transition active:scale-98"
+                  >
+                    <div className="flex justify-between items-center text-[10px] text-cyan-300 mb-0.5">
+                      <span className="font-bold flex items-center gap-1">
+                        <Bell className="w-3 h-3" /> {noti.title}
+                      </span>
+                      <span className="opacity-70">{noti.time}</span>
+                    </div>
+                    <p className="text-slate-200 text-xs font-medium line-clamp-2">{noti.body}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pb-4 animate-bounce text-slate-400 text-xs flex items-center justify-center gap-1">
+                <Lock className="w-3.5 h-3.5" /> 터치하여 바탕화면으로 가기
+              </div>
+            </div>
+          )}
+
+          {/* 2. 바탕화면 (phone-home) */}
+          {phoneState === 'phone-home' && (
+            <div className="w-full h-full flex flex-col justify-between p-6 relative bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 text-white">
+              <div className="grid grid-cols-4 gap-4 pt-6">
+                {/* 스쿨플래너 앱 아이콘 */}
+                <div 
+                  onClick={() => {
+                    if (currentUser) {
+                      startSplashTransition('app');
+                    } else {
+                      setPhoneState('login');
+                    }
+                  }}
+                  className="flex flex-col items-center gap-1 cursor-pointer group"
+                >
+                  <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/30 group-active:scale-90 transition relative">
+                    <CheckSquare className="w-7 h-7" />
+                    {lockNotifications.length > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center border-2 border-slate-900">
+                        {lockNotifications.length}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-medium text-slate-200">스쿨플래너</span>
+                </div>
+              </div>
+
+              <div className="flex justify-center pb-2">
+                <button 
+                  onClick={() => setPhoneState('lock')} 
+                  className="px-4 py-1.5 rounded-full bg-white/10 backdrop-blur-md text-xs font-medium hover:bg-white/20 transition flex items-center gap-1 text-slate-300"
+                >
+                  <Lock className="w-3 h-3" /> 화면 잠그기
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 3. 로그인 화면 (login) */}
+          {phoneState === 'login' && (
+            <div className="w-full h-full p-6 flex flex-col justify-between overflow-y-auto">
+              <div className="pt-4">
+                <button 
+                  onClick={() => setPhoneState('phone-home')}
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="mt-4 text-center">
+                  <div className="w-12 h-12 bg-cyan-500/20 text-cyan-400 rounded-2xl mx-auto flex items-center justify-center mb-2">
+                    <User className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-base font-bold">스쿨플래너 로그인</h2>
+                  <p className="text-[11px] text-slate-400 mt-0.5">학생 맞춤 일정관리를 시작하세요</p>
+                </div>
+
+                <form onSubmit={handleLogin} className="mt-6 space-y-3">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">학생 이름</label>
+                    <input 
+                      type="text" 
+                      placeholder="예: 김스쿨"
+                      value={loginName}
+                      onChange={(e) => setLoginName(e.target.value)}
+                      className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                        isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">비밀번호</label>
+                    <div className="relative">
+                      <input 
+                        type={showLoginPassword ? 'text' : 'password'}
+                        placeholder="비밀번호 입력"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none pr-8 ${
+                          isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                        }`}
+                      />
+                      <button 
+                        type="button" 
+                        onClick={() => setShowLoginPassword(!showLoginPassword)}
+                        className="absolute right-2.5 top-2.5 text-slate-400"
+                      >
+                        {showLoginPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {authError && (
+                    <div className="text-[10px] text-red-400 flex items-center gap-1 font-medium bg-red-500/10 p-2 rounded-lg">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{authError}</span>
+                    </div>
+                  )}
+
+                  <button 
+                    type="submit"
+                    className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold rounded-xl text-xs shadow-lg shadow-cyan-500/30 active:scale-95 transition"
+                  >
+                    로그인
+                  </button>
+                </form>
+
+                <div className="mt-3 p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-center">
+                  <p className="text-[10px] text-cyan-300 font-bold">💡 체험용 계정 (1회 한정)</p>
+                  <p className="text-[9px] text-slate-400 mt-0.5">이름: <span className="text-white">김스쿨</span> / 비밀번호: <span className="text-white">123</span></p>
+                </div>
+              </div>
+
+              <div className="text-center pb-2">
+                <p className="text-[10px] text-slate-400">
+                  계정이 없으신가요?{' '}
+                  <button onClick={() => { setAuthError(''); setPhoneState('signup'); }} className="text-cyan-400 font-bold underline">
+                    회원가입
+                  </button>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 4. 회원가입 화면 (signup) */}
+          {phoneState === 'signup' && (
+            <div className="w-full h-full p-6 flex flex-col justify-between overflow-y-auto">
+              <div className="pt-4">
+                <button 
+                  onClick={() => setPhoneState('login')}
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="mt-2 text-center">
+                  <h2 className="text-base font-bold">학생 회원가입</h2>
+                  <p className="text-[11px] text-slate-400 mt-0.5">스쿨플래너 간편 회원가입</p>
+                </div>
+
+                <form onSubmit={handleSignup} className="mt-5 space-y-3">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">학생 이름</label>
+                    <input 
+                      type="text" 
+                      placeholder="이름 입력"
+                      value={signupName}
+                      onChange={(e) => setSignupName(e.target.value)}
+                      className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                        isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                      }`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">비밀번호 설정</label>
+                    <div className="relative">
+                      <input 
+                        type={showSignupPassword ? 'text' : 'password'}
+                        placeholder="비밀번호 설정"
+                        value={signupPassword}
+                        onChange={(e) => setSignupPassword(e.target.value)}
+                        className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none pr-8 ${
+                          isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                        }`}
+                      />
+                      <button 
+                        type="button" 
+                        onClick={() => setShowSignupPassword(!showSignupPassword)}
+                        className="absolute right-2.5 top-2.5 text-slate-400"
+                      >
+                        {showSignupPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {authError && (
+                    <div className="text-[10px] text-red-400 flex items-center gap-1 font-medium bg-red-500/10 p-2 rounded-lg">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{authError}</span>
+                    </div>
+                  )}
+
+                  <button 
+                    type="submit"
+                    className="w-full py-2.5 bg-cyan-500 text-white font-bold rounded-xl text-xs shadow-lg shadow-cyan-500/30 active:scale-95 transition"
+                  >
+                    가입 후 계속하기
+                  </button>
+                </form>
+              </div>
+
+              <div className="text-center pb-2">
+                <p className="text-[10px] text-slate-400">
+                  이미 계정이 있으신가요?{' '}
+                  <button onClick={() => { setAuthError(''); setPhoneState('login'); }} className="text-cyan-400 font-bold underline">
+                    로그인
+                  </button>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 5. 학교 및 학년 설정 화면 (school-setup) */}
+          {phoneState === 'school-setup' && (
+            <div className="w-full h-full p-6 flex flex-col justify-center items-center text-center">
+              <div className="w-14 h-14 bg-cyan-500/20 text-cyan-400 rounded-3xl flex items-center justify-center mb-3 animate-pulse">
+                <BookOpen className="w-7 h-7" />
+              </div>
+              <h2 className="text-base font-extrabold text-cyan-400">학교와 학년을 설정하세요!</h2>
+              <p className="text-[11px] text-slate-400 mt-1 mb-6">스쿨플래너 맞춤 알림을 위해 입력해주세요</p>
+
+              <form onSubmit={handleSaveSchoolSetup} className="w-full space-y-3 text-left">
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">학교명</label>
+                  <input 
+                    type="text" 
+                    placeholder="예: 서울고등학교"
+                    value={setupSchool}
+                    onChange={(e) => setSetupSchool(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                      isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">학년 및 반</label>
+                  <input 
+                    type="text" 
+                    placeholder="예: 2학년 3반"
+                    value={setupGrade}
+                    onChange={(e) => setSetupGrade(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                      isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                    }`}
+                  />
+                </div>
+
+                {authError && (
+                  <div className="text-[10px] text-red-400 flex items-center gap-1 font-medium bg-red-500/10 p-2 rounded-lg">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{authError}</span>
+                  </div>
+                )}
+
+                <button 
+                  type="submit"
+                  className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold rounded-xl text-xs shadow-lg shadow-cyan-500/30 active:scale-95 transition mt-2"
+                >
+                  설정 완료 및 플래너 시작
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* 6. 스플래시 로딩 화면 (splash) */}
+          {phoneState === 'splash' && (
+            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">
+              <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-xl shadow-cyan-500/40 mb-4 animate-bounce">
+                <CheckSquare className="w-9 h-9" />
+              </div>
+              <h2 className="text-lg font-extrabold tracking-tight">스쿨플래너</h2>
+              <p className="text-xs text-cyan-400 mt-1 font-medium">{currentUser?.name || '학생'}님, 반가워요!</p>
+
+              {/* 실시간 바 차오르는 로딩 애니메이션 */}
+              <div className="w-36 h-1.5 bg-slate-800 rounded-full mt-6 overflow-hidden">
+                <div className="h-full bg-cyan-400 animate-pulse w-full"></div>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-2">오늘의 준비물 동기화 중...</p>
+            </div>
+          )}
+
+          {/* 7. 메인 플래너 앱 (app) */}
+          {phoneState === 'app' && (
+            <div className="w-full h-full flex flex-col justify-between overflow-hidden relative">
+              {/* 헤더 바 */}
+              <div className={`px-3.5 py-2.5 border-b flex justify-between items-center shrink-0 ${
+                isDarkMode ? 'border-slate-800 bg-slate-900/90' : 'border-slate-200 bg-white'
+              }`}>
+                <div 
+                  onClick={() => setIsProfileModalOpen(true)}
+                  className="flex items-center gap-2 cursor-pointer hover:opacity-80"
+                >
+                  <div className="w-7 h-7 rounded-full bg-cyan-500 text-white flex items-center justify-center font-bold text-xs">
+                    {currentUser?.name?.slice(0, 1) || '스'}
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold leading-tight">{currentUser?.name} 학생</div>
+                    <div className="text-[9px] text-slate-400">{currentUser?.school} {currentUser?.gradeClass}</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button 
+                    onClick={() => triggerNotification('준비물 알림', '오늘 작성한 준비물을 꼭 챙기세요!')}
+                    title="테스트 알림 보관"
+                    className="p-1.5 rounded-lg text-xs bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                  </button>
+                  <button 
+                    onClick={() => setPhoneState('phone-home')}
+                    title="바탕화면으로 나가기"
+                    className="p-1.5 rounded-lg text-xs bg-slate-500/10 hover:bg-slate-500/20"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 메인 탭 내용 스크롤 영역 */}
+              <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0 pb-20">
+                
+                {/* [탭 1] 준비물 체크리스트 */}
+                {activeTab === 'home' && (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex justify-between items-center">
+                        <span className="text-[11px] font-semibold text-slate-400">⚡ 원터치 준비물 추가</span>
+                        <button 
+                          onClick={() => setIsCustomPresetModalOpen(true)}
+                          className="text-[10px] text-cyan-400 hover:underline flex items-center gap-0.5"
+                        >
+                          <Plus className="w-3 h-3" /> 프리셋 등록
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {quickPresets.map((preset, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => addPresetSupply(preset)}
+                            className={`text-[11px] px-2 py-0.5 rounded-full border transition active:scale-95 ${
+                              isDarkMode 
+                                ? 'bg-slate-800/80 border-slate-700 hover:bg-slate-700 text-cyan-300' 
+                                : 'bg-slate-100 border-slate-200 hover:bg-slate-200 text-cyan-700'
+                            }`}
+                          >
+                            + {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 pt-1">
+                      <h3 className="text-[11px] font-bold text-slate-400">
+                        준비물 체크리스트 ({supplies.filter(s => s.checked).length}/{supplies.length})
+                      </h3>
+                      {supplies.length === 0 ? (
+                        <div className="text-center py-6 border border-dashed rounded-2xl border-slate-700/50">
+                          <p className="text-xs text-slate-500">등록된 준비물이 없습니다.</p>
+                          <p className="text-[10px] text-cyan-400 mt-1">하단 중앙 + 버튼으로 추가하세요!</p>
+                        </div>
+                      ) : (
+                        supplies.map(item => (
+                          <div 
+                            key={item.id}
+                            className={`p-2.5 rounded-xl border flex items-center justify-between transition ${
+                              item.checked 
+                                ? 'opacity-50 line-through bg-slate-800/20 border-transparent' 
+                                : isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div 
+                              onClick={() => toggleSupply(item.id)}
+                              className="flex items-center gap-2 flex-1 cursor-pointer min-w-0"
+                            >
+                              <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                                item.checked ? 'bg-cyan-500 border-cyan-500 text-white' : 'border-slate-500'
+                              }`}>
+                                {item.checked && <Check className="w-2.5 h-2.5" />}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs truncate font-medium">{item.text}</p>
+                                <div className="flex gap-1.5 items-center mt-0.5 text-[9px] text-slate-400">
+                                  <span className="flex items-center gap-0.5 text-cyan-400">
+                                    <Clock className="w-2.5 h-2.5" /> {item.time || '08:00'}
+                                  </span>
+                                  <span>📅 {item.date}</span>
+                                </div>
+                              </div>
+                              <span className="text-[8px] px-1 py-0.2 rounded bg-slate-500/20 text-slate-400 shrink-0">{item.category}</span>
+                            </div>
+                            <button 
+                              onClick={() => deleteSupply(item.id)}
+                              className="text-slate-500 hover:text-red-400 p-1 shrink-0 ml-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {/* [탭 2] 캘린더 */}
+                {activeTab === 'calendar' && (
+                  <div className="space-y-3">
+                    <div className={`p-2.5 rounded-2xl border ${
+                      isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+                    }`}>
+                      <div className="flex justify-between items-center mb-2 px-1">
+                        <button 
+                          onClick={() => setCurrentCalendarDate(new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() - 1, 1))}
+                          className="p-1 hover:bg-slate-700/30 rounded-lg"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <h3 className="text-xs font-bold text-cyan-400">
+                          {currentCalendarDate.getFullYear()}년 {currentCalendarDate.getMonth() + 1}월
+                        </h3>
+                        <button 
+                          onClick={() => setCurrentCalendarDate(new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + 1, 1))}
+                          className="p-1 hover:bg-slate-700/30 rounded-lg"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-7 text-center text-[10px] font-semibold text-slate-400 mb-1">
+                        <span className="text-red-400">일</span>
+                        <span>월</span>
+                        <span>화</span>
+                        <span>수</span>
+                        <span>목</span>
+                        <span>금</span>
+                        <span className="text-blue-400">토</span>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-1">
+                        {renderCalendarDays()}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h4 className="text-[11px] font-bold text-slate-400">
+                        📅 {selectedDayStr} 일정 및 준비물 목록
+                      </h4>
+
+                      <div className="space-y-1">
+                        {supplies.filter(s => s.date === selectedDayStr).map(s => (
+                          <div key={s.id} className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs flex justify-between items-center">
+                            <span className="text-cyan-300 font-medium">[준비물] {s.text} ({s.time || '08:00'})</span>
+                            <span className="text-[9px] opacity-70">{s.checked ? '완료' : '미체크'}</span>
+                          </div>
+                        ))}
+
+                        {assignments.filter(a => a.date === selectedDayStr).map(a => (
+                          <div key={a.id} className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs flex justify-between items-center">
+                            <span className="text-amber-300 font-medium">[과제] {a.text} ({a.time || '14:00'})</span>
+                            <span className="text-[9px] opacity-70">{a.done ? '완료' : '진행중'}</span>
+                          </div>
+                        ))}
+
+                        {events.filter(e => e.date === selectedDayStr).map(e => (
+                          <div key={e.id} className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/30 text-xs flex justify-between items-center">
+                            <span className="text-purple-300 font-medium">[일정] {e.title} ({e.time || '09:00'})</span>
+                            <button onClick={() => deleteEvent(e.id)} className="text-slate-400 hover:text-red-400">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+
+                        {!supplies.some(s => s.date === selectedDayStr) && 
+                         !assignments.some(a => a.date === selectedDayStr) && 
+                         !events.some(e => e.date === selectedDayStr) && (
+                          <p className="text-center py-3 text-xs text-slate-500">해당 날짜에 등록된 항목이 없습니다.</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* [탭 3] 과제관리 */}
+                {activeTab === 'assignments' && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-[11px] font-bold text-slate-400">진행 중인 과제 목록</h3>
+
+                    <div className="space-y-1.5">
+                      {assignments.length === 0 ? (
+                        <div className="text-center py-6 border border-dashed rounded-2xl border-slate-700/50">
+                          <p className="text-xs text-slate-500">등록된 과제가 없습니다.</p>
+                          <p className="text-[10px] text-cyan-400 mt-1">하단 중앙 + 버튼으로 등록해보세요!</p>
+                        </div>
+                      ) : (
+                        assignments.map(ass => (
+                          <div key={ass.id} className={`p-2.5 rounded-xl border flex items-center justify-between ${
+                            ass.done ? 'opacity-40 line-through bg-slate-800/20' : isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+                          }`}>
+                            <div onClick={() => toggleAssignment(ass.id)} className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                              <span className="text-[10px] font-bold text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded-md shrink-0">{ass.dDay}</span>
+                              <div className="min-w-0 flex-1">
+                                <span className="text-xs truncate block font-medium">{ass.text}</span>
+                                <span className="text-[9px] text-amber-400/80 flex items-center gap-0.5 mt-0.5">
+                                  <Clock className="w-2.5 h-2.5" /> {ass.time || '14:00'}
+                                </span>
+                              </div>
+                            </div>
+                            <button onClick={() => deleteAssignment(ass.id)} className="text-slate-500 hover:text-red-400 p-1 shrink-0">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 시간 설정 및 캘린더 자동연동 추가 모달 */}
+              {isQuickAddOpen && (
+                <div className="absolute inset-0 z-40 bg-black/60 backdrop-blur-xs flex flex-col justify-end p-3 animate-fade-in">
+                  <div className={`p-4 rounded-3xl border shadow-2xl transition ${
+                    isDarkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-800'
+                  }`}>
+                    <div className="flex justify-between items-center mb-2">
+                      <h3 className="text-xs font-bold text-cyan-400 flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5" /> 항목 및 알람시간 추가
+                      </h3>
+                      <button onClick={() => setIsQuickAddOpen(false)}>
+                        <X className="w-4 h-4 text-slate-400" />
+                      </button>
+                    </div>
+
+                    {/* 실시간 5초 카운트다운 테스트 알림 버튼 */}
+                    <button
+                      onClick={scheduleTestAlarm}
+                      disabled={testCountdown !== null}
+                      className="w-full mb-3 py-2 px-3 rounded-xl bg-gradient-to-r from-purple-500/30 to-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-[11px] font-extrabold flex items-center justify-center gap-1.5 hover:bg-cyan-500/40 active:scale-98 transition shadow-md"
+                    >
+                      <BellRing className="w-4 h-4 text-amber-400 animate-bounce shrink-0" />
+                      <span>
+                        {testCountdown !== null 
+                          ? `🔔 ${testCountdown}초 후 알람 및 소리 울림!` 
+                          : '🔔 5초 후 알람 & 소리 즉시 테스트하기'}
+                      </span>
+                    </button>
+
+                    <div className="grid grid-cols-3 gap-1 bg-slate-800/50 p-1 rounded-xl mb-3 text-center text-[10px] font-medium">
+                      <button 
+                        onClick={() => setAddMode('supply')}
+                        className={`py-1.5 rounded-lg transition ${addMode === 'supply' ? 'bg-cyan-500 text-white font-bold' : 'text-slate-400'}`}
+                      >
+                        준비물
+                      </button>
+                      <button 
+                        onClick={() => setAddMode('assignment')}
+                        className={`py-1.5 rounded-lg transition ${addMode === 'assignment' ? 'bg-amber-500 text-white font-bold' : 'text-slate-400'}`}
+                      >
+                        과제
+                      </button>
+                      <button 
+                        onClick={() => setAddMode('event')}
+                        className={`py-1.5 rounded-lg transition ${addMode === 'event' ? 'bg-purple-500 text-white font-bold' : 'text-slate-400'}`}
+                      >
+                        일정
+                      </button>
+                    </div>
+
+                    {addMode === 'supply' && (
+                      <div className="space-y-2">
+                        <input 
+                          type="text" 
+                          placeholder="준비물 명칭 입력" 
+                          value={newSupplyText}
+                          onChange={(e) => setNewSupplyText(e.target.value)}
+                          className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                            isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'
+                          }`}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[9px] text-slate-400 block mb-0.5">날짜 선택 (캘린더 연동)</label>
+                            <input 
+                              type="date"
+                              value={newSupplyDate}
+                              onChange={(e) => setNewSupplyDate(e.target.value)}
+                              className={`w-full px-2 py-1.5 rounded-xl text-xs border ${
+                                isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-200'
+                              }`}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] text-cyan-400 font-semibold block mb-0.5">⏰ 알람 시간 설정</label>
+                            <input 
+                              type="time" 
+                              value={newSupplyTime}
+                              onChange={(e) => setNewSupplyTime(e.target.value)}
+                              className={`w-full px-2 py-1.5 rounded-xl text-xs border ${
+                                isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-200'
+                              }`}
+                            />
+                          </div>
+                        </div>
+                        <button 
+                          onClick={addSupply}
+                          className="w-full py-2 bg-cyan-500 text-white font-bold rounded-xl text-xs shadow-md shadow-cyan-500/20"
+                        >
+                          준비물 등록 (캘린더 & 알람 저장)
+                        </button>
+                      </div>
+                    )}
+
+                    {addMode === 'assignment' && (
+                      <div className="space-y-2">
+                        <input 
+                          type="text" 
+                          placeholder="과제 내용 입력" 
+                          value={newAssignmentText}
+                          onChange={(e) => setNewAssignmentText(e.target.value)}
+                          className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                            isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'
+                          }`}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <select 
+                            value={newDDay}
+                            onChange={(e) => setNewDDay(e.target.value)}
+                            className={`px-3 py-1.5 rounded-xl text-xs border ${
+                              isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'
+                            }`}
+                          >
+                            <option value="D-Day">D-Day</option>
+                            <option value="D-1">D-1</option>
+                            <option value="D-3">D-3</option>
+                            <option value="D-7">D-7</option>
+                          </select>
+                          <input 
+                            type="time" 
+                            value={newAssignmentTime}
+                            onChange={(e) => setNewAssignmentTime(e.target.value)}
+                            className={`w-full px-2 py-1.5 rounded-xl text-xs border ${
+                              isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        <button 
+                          onClick={addAssignment}
+                          className="w-full py-2 bg-amber-500 text-white font-bold rounded-xl text-xs shadow-md shadow-amber-500/20"
+                        >
+                          과제 등록하기
+                        </button>
+                      </div>
+                    )}
+
+                    {addMode === 'event' && (
+                      <div className="space-y-2">
+                        <input 
+                          type="text" 
+                          placeholder="일정 제목 입력" 
+                          value={newEventTitle}
+                          onChange={(e) => setNewEventTitle(e.target.value)}
+                          className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none ${
+                            isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'
+                          }`}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input 
+                            type="date" 
+                            value={newEventDate}
+                            onChange={(e) => setNewEventDate(e.target.value)}
+                            className={`w-full px-2 py-1.5 rounded-xl text-xs border ${
+                              isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-200'
+                            }`}
+                          />
+                          <input 
+                            type="time" 
+                            value={newEventTime}
+                            onChange={(e) => setNewEventTime(e.target.value)}
+                            className={`w-full px-2 py-1.5 rounded-xl text-xs border ${
+                              isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        <button 
+                          onClick={addEvent}
+                          className="w-full py-2 bg-purple-500 text-white font-bold rounded-xl text-xs shadow-md shadow-purple-500/20"
+                        >
+                          캘린더 일정 추가하기
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 하단 탭 바 (중앙 플러스 위쪽, 캘린더 아래쪽 수직 배치) */}
+              <div className={`absolute bottom-0 left-0 right-0 h-16 px-6 border-t flex justify-between items-center z-30 ${
+                isDarkMode ? 'border-slate-800 bg-slate-900/95 backdrop-blur-md' : 'border-slate-200 bg-white/95 backdrop-blur-md'
+              }`}>
+                {/* 좌측: 준비물 */}
+                <button 
+                  onClick={() => setActiveTab('home')}
+                  className={`flex flex-col items-center justify-center gap-0.5 transition ${activeTab === 'home' ? 'text-cyan-400 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+                >
+                  <CheckSquare className="w-5 h-5" />
+                  <span className="text-[10px]">준비물</span>
+                </button>
+
+                {/* 중앙: 플러스(위) + 캘린더(아래) 세로 배치 */}
+                <div className="flex flex-col items-center justify-center relative -top-3">
+                  {/* 중앙 상단 플러스 버튼 */}
+                  <button 
+                    onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
+                    className="w-10 h-10 rounded-full bg-gradient-to-tr from-cyan-500 to-blue-600 text-white flex items-center justify-center shadow-lg shadow-cyan-500/40 border-2 border-slate-900 active:scale-95 transition transform"
+                    title="일정/준비물 추가"
+                  >
+                    <Plus className={`w-5 h-5 transition-transform duration-200 ${isQuickAddOpen ? 'rotate-45' : ''}`} />
+                  </button>
+
+                  {/* 중앙 하단 캘린더 탭 */}
+                  <button 
+                    onClick={() => setActiveTab('calendar')}
+                    className={`flex items-center gap-1 mt-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full transition ${
+                      activeTab === 'calendar' 
+                        ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' 
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <CalendarIcon className="w-3.5 h-3.5" />
+                    <span>캘린더</span>
+                  </button>
+                </div>
+
+                {/* 우측: 과제관리 */}
+                <button 
+                  onClick={() => setActiveTab('assignments')}
+                  className={`flex flex-col items-center justify-center gap-0.5 transition ${activeTab === 'assignments' ? 'text-cyan-400 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+                >
+                  <BookOpen className="w-5 h-5" />
+                  <span className="text-[10px]">과제관리</span>
+                </button>
+              </div>
+
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* 시간 실시간 알람 울림 팝업 모달 */}
+      {activeAlarm && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs bg-slate-900 border-2 border-cyan-400 rounded-3xl p-5 text-white text-center shadow-2xl shadow-cyan-500/50 animate-bounce">
+            <div className="w-12 h-12 bg-cyan-500/20 text-cyan-400 rounded-2xl mx-auto flex items-center justify-center mb-3 animate-pulse">
+              <Volume2 className="w-7 h-7" />
+            </div>
+            <span className="text-[10px] font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded-full">
+              {activeAlarm.type} 알람시간 도달 ({activeAlarm.time})
+            </span>
+            <h3 className="text-base font-bold mt-2 text-white">{activeAlarm.title}</h3>
+            <p className="text-xs text-slate-300 mt-1">설정한 약속 시간이 되었습니다!</p>
+            <button 
+              onClick={() => setActiveAlarm(null)}
+              className="mt-4 w-full py-2.5 bg-gradient-to-r from-cyan-500 to-blue-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-cyan-500/30 active:scale-95 transition"
+            >
+              알람 확인 및 끄기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 프로필 정보 모달 */}
+      {isProfileModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-xs p-5 rounded-3xl border shadow-2xl transition ${
+            isDarkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-800'
+          }`}>
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-xs font-bold flex items-center gap-1">
+                <User className="w-4 h-4 text-cyan-400" /> 학생 정보
+              </h3>
+              <button onClick={() => setIsProfileModalOpen(false)}>
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="text-center py-2">
+              <div className="w-12 h-12 rounded-full bg-cyan-500 text-white font-bold text-lg flex items-center justify-center mx-auto mb-2">
+                {currentUser?.name?.slice(0, 1)}
+              </div>
+              <p className="text-sm font-bold">{currentUser?.name} 학생</p>
+              <p className="text-xs text-slate-400 mt-0.5">{currentUser?.school} {currentUser?.gradeClass}</p>
+              {currentUser?.isDemo && (
+                <span className="inline-block mt-2 text-[9px] bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full font-semibold">
+                  체험 계정 (로그아웃 시 리셋)
+                </span>
+              )}
+            </div>
+
+            <button 
+              onClick={handleLogout}
+              className="w-full mt-4 py-2 bg-red-500/20 text-red-400 hover:bg-red-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" /> 로그아웃
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 커스텀 프리셋 등록 모달 */}
+      {isCustomPresetModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-xs p-4 rounded-3xl border shadow-2xl transition ${
+            isDarkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-800'
+          }`}>
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-xs font-bold text-cyan-400">자주 쓰는 준비물 프리셋 등록</h3>
+              <button onClick={() => setIsCustomPresetModalOpen(false)}>
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+            <input 
+              type="text" 
+              placeholder="예: 각도기, 실내화" 
+              value={customPresetInput}
+              onChange={(e) => setCustomPresetInput(e.target.value)}
+              className={`w-full px-3 py-2 rounded-xl text-xs border focus:outline-none mb-3 ${
+                isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'
+              }`}
+            />
+            <button 
+              onClick={addCustomPreset}
+              className="w-full py-2 bg-cyan-500 text-white font-bold rounded-xl text-xs shadow-md shadow-cyan-500/20"
+            >
+              프리셋 버튼 추가
+            </button>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
